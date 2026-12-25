@@ -19,7 +19,7 @@ final class ProjectRegistry
         'pr_base_revision' => 256, 'pr_merge_revision' => 256,
     ];
 
-    public function __construct(private readonly Connection $connection, private readonly RegistryLimits $limits)
+    public function __construct(private readonly Connection $connection, private readonly RegistryWrites $writes)
     {
     }
 
@@ -36,7 +36,7 @@ final class ProjectRegistry
     {
         $payload = self::projectInput($input, false);
 
-        return $this->mutate('register', null, $payload, function () use ($payload): array {
+        return $this->writes->commit('register', null, $payload, function () use ($payload): array {
             $id = Uuid::v7()->toRfc4122();
             $now = self::now();
             $this->connection->insert('managed_project', [
@@ -57,7 +57,7 @@ final class ProjectRegistry
         $projectId = self::canonicalId($projectId);
         $payload = self::projectInput($input, true);
 
-        return $this->mutate('update', $projectId, $payload, function () use ($projectId, $payload): array {
+        return $this->writes->commit('update', $projectId, $payload, function () use ($projectId, $payload): array {
             $project = $this->get($projectId);
             if ($project['version'] !== $payload['expected_version']) {
                 throw new RegistryConflictException('The project has changed. Read its current version before editing.');
@@ -106,7 +106,7 @@ final class ProjectRegistry
         $projectId = self::canonicalId($projectId);
         $payload = self::executionInput($input);
 
-        return $this->mutate('record_execution', $projectId, $payload, function () use ($projectId, $payload): array {
+        return $this->writes->commit('record_execution', $projectId, $payload, function () use ($projectId, $payload): array {
             $project = $this->get($projectId);
             $source = $payload['source'];
             // Omission asks for a project snapshot; explicit null preserves genuinely unknown metadata.
@@ -185,36 +185,6 @@ final class ProjectRegistry
         }
 
         return $execution;
-    }
-
-    private function mutate(string $action, ?string $projectId, array $payload, callable $operation): array
-    {
-        // Hash the request before resolving defaults: metadata edits must not change retry semantics.
-        $hashPayload = $payload;
-        unset($hashPayload['request_id']);
-        $digest = hash('sha256', self::json(['action' => $action, 'project_id' => $projectId, 'input' => $hashPayload]));
-
-        return $this->read(fn () => $this->connection->transactional(function () use ($action, $projectId, $payload, $digest, $operation): array {
-            $this->limits->lock();
-            $request = $this->connection->fetchAssociative('SELECT payload_sha256, response FROM registry_request WHERE id = ?', [$payload['request_id']]);
-            if (false !== $request) {
-                if (!hash_equals($request['payload_sha256'], $digest)) {
-                    throw new RegistryConflictException('The request ID was already used with different inputs or scope.');
-                }
-
-                return self::decode($request['response']);
-            }
-            $this->limits->assertCapacity($action);
-            $result = $operation();
-            $this->connection->insert('registry_request', [
-                'id' => $payload['request_id'], 'action' => $action,
-                'project_id' => $result['project_id'],
-                'resource_id' => $result['execution_id'] ?? $result['project_id'],
-                'payload_sha256' => $digest, 'response' => self::json($result), 'created_at' => self::now(),
-            ]);
-
-            return $result;
-        }));
     }
 
     private function read(callable $query): mixed

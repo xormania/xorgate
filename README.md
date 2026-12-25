@@ -1,6 +1,6 @@
 # Xorgate
 
-Xorgate is a testing and CI management system for projects in any language or framework. Its intended scope includes persistent execution data, logs, verification evidence, system coverage, diagnostics and operational insight. People interact through the web application; agents use MCP. Both interfaces use the same application services and records.
+Xorgate manages software projects, including testing, CI and local development sessions, across languages and frameworks. Its intended scope includes persistent execution data, logs, verification evidence, system coverage, diagnostics and operational insight. People interact through the web application; agents use MCP. Both interfaces use the same application services and records.
 
 The application provides a Symfony 8.1 runtime in Symfony Docker, a UXor operator interface, PostgreSQL persistence, a durable Messenger queue, an asynchronous worker, local artifact storage and MCP tools. Register language-neutral projects at `/projects`, record immutable execution provenance, and import existing JUnit reports through shared web, MCP and CLI services. Intake retains original bytes and returns a durable operation handle while Messenger normalizes bounded observations. Test execution adapters, CI-provider integrations and coverage assessments remain subsequent domain work.
 
@@ -27,6 +27,12 @@ docker compose down
 ```
 
 The dashboard displays current database, artifact-directory and queue readiness. It reports application foundation health; it does not claim coverage or correctness of any managed project.
+
+## Manage a local development session
+
+An operator can bind one project to a local Git checkout, start an isolated Xorchestrate worker with its own durable PostgreSQL store, submit work and follow private updates. The project page and the read-only `xorgate_xorchestrate_status` MCP tool show the same recorded state. Docker control stays on the host.
+
+See [Run a project with Xorchestrate](docs/xorchestrate.md) for setup, launch, recovery and the differences between the current worker and proposed API.
 
 ## Develop Xorgate
 

@@ -21,6 +21,7 @@ from foundation import McpClient, read_response, require
 
 
 REGISTRY_TOOLS = {
+    "xorgate_xorchestrate_status",
     "xorgate_project_register", "xorgate_project_update", "xorgate_project_get", "xorgate_project_list",
     "xorgate_execution_record", "xorgate_execution_get", "xorgate_execution_list",
 }
@@ -270,7 +271,12 @@ def register(client, browser):
     next_page = client.tool("xorgate_execution_list", {"projectId": mixed["project_id"], "limit": 1, "cursor": first_page["next_cursor"]})
     require(len(next_page.get("items", [])) == 1 and next_page.get("next_cursor") is None, "Execution keyset page lost the other attempt")
     require_error(cli("xorgate:project:list", "--limit", "101", success=False), "invalid_input")
-    return {"projects": [mixed, python], "executions": [first, second, unknown]}
+    session = cli("xorgate:xorchestrate", "prepare", mixed["project_id"], input_value={
+        "request_id": str(uuid.uuid4()), "orchestration_id": str(uuid.uuid4()), "expected_version": mixed["version"],
+        "revision": "a" * 40, "setup_sha256": "b" * 64,
+        "desired": {"lead": "reviewer", "actors": ["reviewer"], "relationships": []},
+    })
+    return {"projects": [mixed, python], "executions": [first, second, unknown], "session": session}
 
 
 def execution_input(attempt):
@@ -290,6 +296,16 @@ def verify_records(client, browser, state):
         require(get_project(client, project["project_id"]) == project, "Stored project changed or disappeared")
         require(cli("xorgate:project:get", project["project_id"]) == project, "CLI project lookup changed or disappeared")
         check_project_page(browser, project)
+        summary = client.tool("xorgate_xorchestrate_status", {"projectId": project["project_id"]})
+        require(summary == cli("xorgate:xorchestrate", "status", project["project_id"]), "MCP and CLI session states differ")
+        if project["project_id"] == state["session"]["project_id"]:
+            require(summary["state"] == "prepared" and summary["binding"]["runtime"] == "unknown"
+                    and summary["binding"]["orchestration_id"] == state["session"]["orchestration_id"],
+                    "Preparation lost its binding or invented an observation")
+            _, _, content, _ = browser.request("/projects/" + project["project_id"])
+            require(state["session"]["orchestration_id"] in content, "UI lost the project session")
+        else:
+            require(summary["state"] == "unconfigured" and summary["binding"] is None, "Session leaked across projects")
     for execution in state["executions"]:
         project_id, execution_id = execution["project_id"], execution["execution_id"]
         require(get_execution(client, project_id, execution_id) == execution, "Stored execution changed or disappeared")

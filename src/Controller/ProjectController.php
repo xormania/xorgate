@@ -8,6 +8,7 @@ use App\Exception\RegistryCapacityException;
 use App\Exception\RegistryConflictException;
 use App\Exception\RegistryNotFoundException;
 use App\Service\ProjectRegistry;
+use App\Service\XorchestrateSessions;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\Extension\Core\Type\FormType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
@@ -76,12 +77,13 @@ final class ProjectController extends AbstractController
     }
 
     #[Route('/{projectId}', name: 'app_project_show', requirements: ['projectId' => self::UUID_ROUTE], methods: ['GET'])]
-    public function show(string $projectId, Request $request): Response
+    public function show(string $projectId, Request $request, XorchestrateSessions $sessions): Response
     {
         try {
             $project = $this->registry->get($projectId);
             [$limit, $cursor] = $this->pagination($request);
             $executions = $this->registry->listExecutions($projectId, $limit, $cursor);
+            $xorchestrate = $sessions->status($projectId);
         } catch (\InvalidArgumentException|RegistryNotFoundException|RegistryConflictException|RegistryCapacityException $error) {
             return $this->registryError($error);
         }
@@ -89,6 +91,7 @@ final class ProjectController extends AbstractController
         return $this->render('projects/show.html.twig', [
             'project' => $project,
             'executions' => $executions,
+            'xorchestrate' => $xorchestrate,
             'cursor' => $cursor,
         ]);
     }

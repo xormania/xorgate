@@ -9,6 +9,7 @@ use App\Exception\RegistryCapacityException;
 use App\Exception\RegistryNotFoundException;
 use App\Service\ProjectRegistry;
 use App\Service\RegistryLimits;
+use App\Service\RegistryWrites;
 use Doctrine\DBAL\Connection;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Process\Process;
@@ -344,7 +345,7 @@ final class ProjectRegistryTest extends KernelTestCase
                 'registry_request_limit' === $reason ? 1 : 100,
                 'registry_rate_limit' === $reason ? 1 : 100,
             );
-            $registry = new ProjectRegistry($this->connection, $limits);
+            $registry = new ProjectRegistry($this->connection, new RegistryWrites($this->connection, $limits));
             $projectInput = $this->projectInput();
             $project = $registry->register($projectInput);
             $executionInput = $this->executionInput(1);

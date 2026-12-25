@@ -1,0 +1,24 @@
+{
+  "actor": "xorgate",
+  "lead": "primary",
+  "agents": [
+    {"actor_id": "primary", "roles": ["lead"], "driver": "agent"}
+  ],
+  "relationships": [],
+  "mercure": {
+    "hub": "https://hub.example.test/.well-known/mercure",
+    "topic": "https://control.example.test/runs/{orchestration_id}"
+  },
+  "runtime": {
+    "version": 1,
+    "sessions": {
+      "agent": {
+        "adapter": "acp",
+        "options": {
+          "command": ["/usr/local/bin/agent-acp"],
+          "session": {"cwd": "/workspace", "mcpServers": []}
+        }
+      }
+    }
+  }
+}
