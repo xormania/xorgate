@@ -26,7 +26,7 @@ Host state defaults to `~/.local/state/xorgate/<orchestration_id>`. Set `XORGATE
 
 ## Submit work and communicate
 
-Use a new UUID for each mutation. Keep the UUID and original JSON until the result is known. Pass command JSON on stdin. Only the private host journal receives optional `--origin /path/to/context.json` with human, representative, conversation and interface references. The worker currently authenticates the single controller. These references confer no authority.
+Xorgate sends the caller UUID as `request_id` and checks that it is echoed by the worker. Use a new UUID for each mutation. Keep the UUID and original JSON until the result is known. Pass command JSON on stdin. Only the private host journal receives optional `--origin /path/to/context.json` with human, representative, conversation and interface references. The worker currently authenticates the single controller. These references confer no authority.
 
 ```bash
 key=$(python3 -c 'import uuid; print(uuid.uuid4())')
@@ -35,7 +35,7 @@ echo '{"goal":"Review the change","inputs":{"revision":"abc123"}}' |
 python3 -m tools.xorchestrate "$project" request "$key"
 ```
 
-Use the returned work and conversation IDs below. Command names map to the [worker API](https://github.com/minspec/xorchestrate/blob/825727a98c59222efd9c85c70855f643bba03892/docs/managed-worker.md).
+Use the returned work and conversation IDs below. Command names map to the [worker API](https://github.com/minspec/xorchestrate/blob/cb3f47921a3d70c3012ba2eda30dadf805b97466/docs/managed-worker.md).
 
 | Host command after the project UUID | Input or behavior |
 | --- | --- |
@@ -55,14 +55,9 @@ The local journal rejects changed inputs for a reused UUID. A repeated command c
 
 `launch` starts or reopens the current worker. `replace` recreates an exited worker with the same private setup, checkout, orchestration and database. After a replacement, run `sync` to catch up. Live child processes end with the container. Start a new conversation to continue their work. For a previous orchestration use `--id UUID` before the command.
 
-| Capability | [Draft #137 at 825727a](https://github.com/minspec/xorchestrate/pull/137) | With the negotiated endpoints |
-| --- | --- | --- |
-| Status | An authenticated event read proves reachability. Readiness stays unknown. | `GET /v1/status` verifies identity and reports supported operations, admission and health. |
-| Actual organization | Unavailable | `GET /v1/organization` updates the private observation. |
-| Retry after a lost reply | Only start, send and stop support a worker key. Inspect uncertain work, assignment or routed sends before acting. | Work and assignment also receive the caller key. Routed sends still lack a replay guarantee. |
-| Shutdown | Stop conversations and sync. Removal requires explicit `remove --force` and records an unconfirmed interruption. | Request termination, inspect the durable receipt, then remove. |
+The host targets [worker API v1 at cb3f479](https://github.com/minspec/xorchestrate/tree/cb3f47921a3d70c3012ba2eda30dadf805b97466). `GET /v1/status` reports identity, readiness, operations, configured agents, active agents and separate publication health. An unavailable hub can coexist with a ready worker. Earlier workers that cannot identify themselves through this endpoint are rejected.
 
-For workers advertising `terminate`, send `{"deadline":"<future UTC timestamp>","reason":"assignment_complete"}` to `terminate --key UUID`. An accepted request closes local admission. Poll `termination` until confirmed. Reuse the original key and deadline after a lost response. After a crash during drain, replace the exited worker and inspect termination again. The worker owns recovery of the pending drain.
+For workers advertising `terminate`, send `{"deadline":"<future UTC timestamp>","reason":"assignment_complete"}` to `terminate --key UUID`. An accepted request closes local admission. Poll `termination` until confirmed. Reuse the original key and deadline after a lost response. After a crash during drain, replace the exited worker and inspect termination again. The worker reports an interrupted drain as unconfirmed. The operator can still synchronize retained evidence before forced removal.
 
 A confirmed receipt must match the orchestration. Xorgate pulls both feeds through their reported positions before saving the receipt and allowing `remove`. Publication can still be pending. Review the receipt for unresolved work, evidence and telemetry completeness. An elapsed deadline leaves the operator in control of forced removal. Use `remove --force` deliberately. Forced removal records the decision separately from confirmation. Neither removal path deletes the checkout, database volume, private journal or project history.
 
@@ -70,4 +65,4 @@ A confirmed receipt must match the orchestration. Xorgate pulls both feeds throu
 
 Run `python3 -m unittest discover -s tests/xorchestrate` for transport, deployment and lifecycle behavior. `bin/check` includes those checks and the migrated PostgreSQL integration suite. The existing registry smoke exercises the project page, CLI and MCP before and after restart.
 
-For the joint live exercise, lose a keyed work response and repeat it, verify one work item, disconnect Mercure, request termination and replace the exited worker during drain. Retrieve the same receipt after recovery, verify both saved positions and remove the worker. Confirm the recorded outcome through the project page and `xorgate_xorchestrate_status`. This requires a worker implementing the negotiated endpoints.
+For the joint live exercise, lose a keyed work response and repeat it, verify one work item, disconnect Mercure and request termination. After confirmation, restart the worker and verify the same durable receipt, recover both feeds and remove the worker. Separately, interrupt the worker during drain and verify that the replacement reports an unconfirmed interruption. Check the recorded outcome on the project page and through `xorgate_xorchestrate_status`.

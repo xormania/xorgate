@@ -139,7 +139,12 @@ final class XorchestrateSessionsTest extends KernelTestCase
         } catch (RegistryConflictException) {
             self::assertFalse($this->exchange('session')['removed']);
         }
+        $report = ['orchestration_id' => $this->id, 'state' => 'interrupted', 'outcome' => 'unconfirmed'];
+        $this->exchange('observe', ['report' => $report]);
+        $this->exchange('interruption', ['report' => $report]);
+        self::assertSame('interrupted', $this->sessions->status($this->project)['state']);
         $this->exchange('removed', ['force' => true]);
+        self::assertSame('unconfirmed', $this->exchange('session')['interruption']['outcome']);
         $status = $this->sessions->status($this->project);
         self::assertSame('removed', $status['state']);
         self::assertTrue($status['binding']['forced']);

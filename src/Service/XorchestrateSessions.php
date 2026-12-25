@@ -63,7 +63,8 @@ final readonly class XorchestrateSessions
         $summary = ['schema_version' => 1, 'project_id' => $project['project_id']];
         $row = $this->db->fetchAssociative(
             'SELECT id, project_version, revision, prepared_at, observed_at, observed, CAST(termination IS NOT NULL AS INTEGER) AS confirmed,
-                    removed_at, CAST(forced AS INTEGER) AS forced, events_after, telemetry_after
+                    removed_at, CAST(forced AS INTEGER) AS forced, CAST(interruption IS NOT NULL AS INTEGER) AS interrupted,
+                    events_after, telemetry_after
              FROM xorchestrate_session WHERE project_id = ? ORDER BY (removed_at IS NULL) DESC, prepared_at DESC LIMIT 1',
             [$project['project_id']],
         );
@@ -74,6 +75,7 @@ final readonly class XorchestrateSessions
         $state = match (true) {
             null !== $row['removed_at'] => 'removed',
             (bool) $row['confirmed'] => 'terminated',
+            (bool) $row['interrupted'] => 'interrupted',
             $project['version'] !== (int) $row['project_version'] => 'stale',
             default => 'prepared',
         };
@@ -82,6 +84,7 @@ final readonly class XorchestrateSessions
             'orchestration_id' => $row['id'], 'project_version' => (int) $row['project_version'],
             'revision' => $row['revision'], 'prepared_at' => $row['prepared_at'],
             'observed_at' => $row['observed_at'], 'runtime' => $worker['state'] ?? 'unknown',
+            'previous_exit' => $worker['previous_exit'] ?? null,
             'ready' => $worker['ready'] ?? null, 'accepting_work' => $worker['accepting_work'] ?? null,
             'events_after' => (int) $row['events_after'], 'telemetry_after' => (int) $row['telemetry_after'],
             'confirmed' => (bool) $row['confirmed'], 'forced' => (bool) $row['forced'], 'removed_at' => $row['removed_at'],
@@ -106,7 +109,7 @@ final readonly class XorchestrateSessions
                 $snapshot = ['setup_sha256' => $row['setup_sha256'], 'removed' => null !== $row['removed_at'],
                     'stale' => $this->projects->get($projectId)['version'] !== (int) $row['project_version'],
                     'positions' => $this->history->checkpoints($id)];
-                foreach (['desired', 'organization', 'termination', 'observed'] as $field) {
+                foreach (['desired', 'organization', 'termination', 'interruption', 'observed'] as $field) {
                     $snapshot[$field] = json_decode($row[$field] ?? 'null', true, 64, JSON_THROW_ON_ERROR);
                 }
 
@@ -128,22 +131,33 @@ final readonly class XorchestrateSessions
             } elseif (null !== $row['termination']) {
                 throw new RegistryConflictException('The termination receipt is final.');
             } elseif ('organization' === $action) {
-                if (isset($report['orchestration_id']) && $report['orchestration_id'] !== $id) {
+                if (($report['orchestration_id'] ?? null) !== $id) {
                     throw new RegistryConflictException('Organization belongs to another worker.');
                 }
                 $this->db->update('xorchestrate_session', ['organization' => json_encode($report, JSON_THROW_ON_ERROR)], ['id' => $id]);
             } elseif (($report['orchestration_id'] ?? null) !== $id) {
                 throw new RegistryConflictException('Worker identity mismatch.');
             } elseif ('observe' === $action) {
-                if (!in_array($report['state'] ?? null, ['running', 'starting', 'ready', 'draining', 'terminating', 'terminated', 'failed', 'reachable', 'unreachable', 'degraded'], true)) {
+                if (!in_array($report['state'] ?? null, ['running', 'starting', 'ready', 'draining', 'interrupted', 'terminated', 'failed', 'unreachable', 'degraded'], true)) {
                     throw new \InvalidArgumentException('Unknown worker state.');
                 }
                 $safe = ['state' => $report['state']];
                 foreach (['ready', 'accepting_work'] as $flag) {
                     $safe[$flag] = is_bool($report[$flag] ?? null) ? $report[$flag] : null;
                 }
+                if ('unconfirmed' === ($report['previous_exit'] ?? null)) {
+                    $safe['previous_exit'] = 'unconfirmed';
+                }
                 $this->db->executeStatement('UPDATE xorchestrate_session SET observed = ?, observed_at = now() WHERE id = ?', [json_encode($safe, JSON_THROW_ON_ERROR), $id]);
+            } elseif ('interruption' === $action) {
+                if ('interrupted' !== ($report['state'] ?? null) || 'unconfirmed' !== ($report['outcome'] ?? null)) {
+                    throw new RegistryConflictException('Invalid interruption report.');
+                }
+                $this->db->update('xorchestrate_session', ['interruption' => json_encode($report, JSON_THROW_ON_ERROR)], ['id' => $id]);
             } elseif ('receipt' === $action) {
+                if (null !== $row['interruption']) {
+                    throw new RegistryConflictException('An interrupted drain cannot be confirmed.');
+                }
                 if ('terminated' !== ($report['state'] ?? null) || 'confirmed' !== ($report['outcome'] ?? null)) {
                     throw new RegistryConflictException('Termination is unconfirmed.');
                 }

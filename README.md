@@ -32,7 +32,7 @@ The dashboard displays current database, artifact-directory and queue readiness.
 
 An operator can bind one project to a local Git checkout, start an isolated Xorchestrate worker with its own durable PostgreSQL store, submit work and follow private updates. The project page and the read-only `xorgate_xorchestrate_status` MCP tool show the same recorded state. Docker control stays on the host.
 
-See [Run a project with Xorchestrate](docs/xorchestrate.md) for setup, launch, recovery and the differences between the current worker and proposed API.
+See [Run a project with Xorchestrate](docs/xorchestrate.md) for setup, launch, recovery and the supported worker revision.
 
 ## Develop Xorgate
 

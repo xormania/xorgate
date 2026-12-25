@@ -32,7 +32,7 @@ class ControlTest(unittest.TestCase):
         return session
 
     def test_retry_after_lost_result_and_local_replay_preserve_request_identity(self):
-        response = {"work": {"id": "work1"}}
+        response = {"work": {"id": "work1"}, "request_id": self.key}
         self.worker.call.side_effect = [RemoteError(), response]
         args = ("work", {"goal": "Review"}, self.key, {"accepting_work": True})
         with self.assertRaises(RemoteError):
@@ -46,26 +46,25 @@ class ControlTest(unittest.TestCase):
         calls = self.worker.call.call_args_list
         self.assertEqual(2, len(calls))
         self.assertEqual(calls[0], calls[1])
-        self.assertEqual(self.key, calls[0].args[1]["idempotency_key"])
+        self.assertEqual(self.key, calls[0].args[1]["request_id"])
         with self.assertRaises(ValueError):
             self.reopen().submit("assign", {}, self.key, {})
         with self.assertRaises(ValueError):
             self.reopen().submit(*args, origin={"human": "other"})
 
-    def test_legacy_lost_response_cannot_silently_create_duplicate_work(self):
-        self.worker.call.side_effect = RemoteError()
-        args = ("work", {"goal": "Review"}, self.key, {"legacy": True})
+    def test_routed_message_rejects_unrelated_receipt_and_retries_under_original_key(self):
+        self.worker.call.side_effect = [{"request_id": "unrelated"}, {"request_id": self.key}]
+        args = ("route", {"body": "Review", "destination": {"actor": "primary"}}, self.key, {})
         with self.assertRaises(RemoteError):
             self.reopen().submit(*args)
-        with self.assertRaisesRegex(RuntimeError, "unknown"):
-            self.reopen().submit(*args)
-        self.worker.call.assert_called_once_with("work", {"goal": "Review"})
+        self.assertEqual({"request_id": self.key}, self.reopen().submit(*args))
+        self.assertEqual(self.key, self.worker.call.call_args.args[1]["request_id"])
 
     def test_drain_survives_reopen_and_removal_waits_for_both_feeds(self):
         closing = {"deadline": "2026-12-26T18:30:00Z", "reason": "assignment_complete"}
-        self.worker.call.return_value = {}
+        self.worker.call.return_value = {"request_id": self.key, "state": "draining"}
         self.reopen().submit("terminate", closing, self.key, {"operations": ["terminate"]})
-        receipt = {"state": "terminated", "outcome": "confirmed", "orchestration_id": self.identity,
+        receipt = {"request_id": self.key, "state": "terminated", "outcome": "confirmed", "orchestration_id": self.identity,
                    "durable_positions": {"events": 1, "telemetry": 17}, "publication_pending": True}
         session = self.reopen()
         with self.assertRaisesRegex(RuntimeError, "admission"):

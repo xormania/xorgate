@@ -4,7 +4,7 @@ Use a local Docker daemon on Linux or WSL, a trusted image with `xo` on its PATH
 
 ## Example development image
 
-For the [worker at 825727a](https://github.com/minspec/xorchestrate/tree/825727a98c59222efd9c85c70855f643bba03892), use the [matching xcontracts checkout](https://github.com/xormania/xcontracts/tree/6abe0e368b46f228edc69354b3bbe24413a00836). From Xorgate, with both source trees available locally, build the example with BuildKit.
+For the [worker at cb3f479](https://github.com/minspec/xorchestrate/tree/cb3f47921a3d70c3012ba2eda30dadf805b97466), use the [matching xcontracts checkout](https://github.com/xormania/xcontracts/tree/6abe0e368b46f228edc69354b3bbe24413a00836). From Xorgate, with both source trees available locally, build the example with BuildKit.
 
 ```bash
 docker build -f tools/xorchestrate/worker.Dockerfile \

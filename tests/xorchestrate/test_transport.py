@@ -36,18 +36,16 @@ class TransportTest(unittest.TestCase):
         connection.start()
         self.addCleanup(connection.stop)
 
-    def test_legacy_probe_is_limited_to_missing_status_and_does_not_claim_readiness(self):
-        probe = Socket(200, {"events": []})
-        self.replies.extend([Socket(404, {}), probe, Socket(401, {"error": "private"}), Socket(200, {"events": []})])
-        response = self.worker.call("status", {})
-        self.assertIsNone(response["ready"])
-        self.assertTrue(response["legacy"])
-        self.assertIn(b"GET /v1/events?after=0&limit=1 ", probe.sent)
-        self.assertIn(b"Authorization: Bearer test-token", probe.sent)
-        with self.assertRaises(RemoteError) as error:
-            self.worker.call("status", {})
-        self.assertEqual(401, error.exception.status)
-        self.assertNotIn("private", str(error.exception))
+    def test_missing_or_unauthorized_status_never_admits_work(self):
+        for status in (404, 401):
+            probe = Socket(status, {"error": "private"})
+            self.replies.append(probe)
+            with self.assertRaises(RemoteError) as error:
+                self.worker.call("status", {})
+            self.assertIn(b"GET /v1/status ", probe.sent)
+            self.assertIn(b"Authorization: Bearer test-token", probe.sent)
+            self.assertEqual(status, error.exception.status)
+            self.assertNotIn("private", str(error.exception))
 
     def test_identity_and_types_checked_before_trusting_readiness(self):
         status = dict(orchestration_id="review-42", state="running", ready=True, accepting_work=True,
@@ -63,18 +61,19 @@ class TransportTest(unittest.TestCase):
         turn = Socket(200, {"operation_id": "op1"})
         turn.response = io.BytesIO()  # Command sent, no reply. Only a caller can choose to replay.
         retry = Socket(200, {"operation_id": "op1"})
-        self.replies.extend([turn, retry, Socket(202, b"")])
+        drain = {"orchestration_id": "review-42", "state": "draining", "request_id": "end-19"}
+        self.replies.extend([turn, retry, Socket(202, drain)])
         payload = dict(session_id="982e40ca3419487ab5d81fa885b8a42d", message={"text": "Check rollback."},
-                       idempotency_key="turn-18")
+                       request_id="turn-18")
         with self.assertRaises(RemoteError) as error:
             self.worker.call("send", payload)
         self.assertEqual(0, error.exception.status)
         self.assertIn(b"POST /v1/sessions/982e40ca3419487ab5d81fa885b8a42d/messages ", turn.sent)
-        self.assertEqual({"message": payload["message"], "idempotency_key": "turn-18"},
+        self.assertEqual({"message": payload["message"], "request_id": "turn-18"},
                          json.loads(turn.sent.split(b"\r\n\r\n")[1]))
         self.assertEqual({"operation_id": "op1"}, self.worker.call("send", payload))
         self.assertEqual(turn.sent, retry.sent)
-        self.assertEqual({}, self.worker.call("terminate", {"idempotency_key": "end-19"}))
+        self.assertEqual(drain, self.worker.call("terminate", {"request_id": "end-19", "deadline": "2030-01-01T00:00:00Z"}))
 
     def test_path_injection_redirect_and_oversize_response_do_not_reach_another_target(self):
         self.replies.append(Socket(200, {}))
@@ -89,8 +88,8 @@ class TransportTest(unittest.TestCase):
 
     def test_private_stream_replay_joins_observation_id_and_rejects_wrong_orchestration(self):
         fields = {"event_type": "native.native_notification", "text": "echo:Check rollback."}
-        history = dict(fields, sequence=48, event_id="native:c118", context={"actor": "primary"})
-        live = dict(fields, seq=48, type="telemetry", observation_id="native:c118", actor="primary",
+        history = dict(fields, sequence=48, event_id="native:c118", context={"actor": "primary", "request_id": "turn-18"})
+        live = dict(fields, seq=48, type="telemetry", observation_id="native:c118", actor="primary", request_id="turn-18",
                     event_id="urn:xorchestrate:48c2", orchestration_id="review-42")
         raw = b": keepalive\n\n" + b"".join(
             b"data: " + json.dumps(row).encode().replace(b", ", b",\r\ndata: ") + b"\r\n\r\n"

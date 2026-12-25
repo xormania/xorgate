@@ -106,7 +106,7 @@ class Session:
 
     def submit(self, operation, body, key, status, origin=None):
         """Caller retries with the same UUID. Keep routing context out of the worker's authority model."""
-        if "idempotency_key" in body:
+        if {"idempotency_key", "request_id"} & body.keys():
             raise ValueError("Supply the request UUID via --key")
         key = str(UUID(key))
         path = self.directory / (key + ".json")
@@ -127,22 +127,19 @@ class Session:
                 or status.get("ready") is False):
             raise RuntimeError("Project changed or worker closed admission")
         if operation == "terminate":
-            if set(body) != {"deadline", "reason"} or not all(isinstance(v, str) and v for v in body.values()):
-                raise ValueError("Termination requires a deadline and a reason")
+            if "deadline" not in body or set(body) - {"deadline", "reason"} or not all(isinstance(v, str) and v for v in body.values()):
+                raise ValueError("Termination requires a deadline and permits an optional reason")
             if "terminate" not in status["operations"] and not previous:
                 raise RuntimeError("Worker has no controlled termination operation")
             if closing.exists() and json.loads(closing.read_text())["key"] != key:
                 raise RuntimeError("Termination already requested")
             save(closing, {"key": key, "body": body})
-        # Routed messages have no retry guarantee. Older workers also lack it for work and assignment.
-        keyed = operation in ("start", "send", "stop", "terminate") or (
-            operation in ("work", "assign") and not status.get("legacy"))
-        if previous and (not previous["keyed"] or not keyed):
-            raise RuntimeError("Outcome unknown. Inspect worker history before resubmitting")
-        entry = {"digest": fingerprint, "operation": operation, "origin": origin, "keyed": keyed}
+        entry = {"digest": fingerprint, "operation": operation, "origin": origin}
         save(path, entry)
         try:
-            reply = self.worker.call(operation, {**body, **({"idempotency_key": key} if keyed else {})})
+            reply = self.worker.call(operation, {**body, "request_id": key})
+            if reply.get("request_id") != key:
+                raise RemoteError()
         except RemoteError as error:
             if operation == "terminate" and not previous and error.status in (400, 401, 403, 404, 422):
                 closing.unlink(missing_ok=True)
@@ -178,6 +175,7 @@ class Session:
 
     def watch(self):
         hub = self.setup["mercure"]
+
         def catch_up():
             # A replacement may have a different loopback port. Re-resolve the owned container.
             self.snapshot = self.store("session")
@@ -201,13 +199,18 @@ class Session:
             time.sleep(2)
 
     def termination(self):
-        if self.snapshot["termination"]:
-            return self.snapshot["termination"]
+        if self.snapshot["termination"] or self.snapshot.get("interruption"):
+            return self.snapshot["termination"] or self.snapshot["interruption"]
         report = self.worker.call("termination", {})
+        closing = self.directory / "termination.json"
+        if (report.get("orchestration_id") != self.identity
+                or closing.exists() and report.get("request_id") != json.loads(closing.read_text())["key"]):
+            raise RemoteError()
+        if report.get("state") == "interrupted" and report.get("outcome") == "unconfirmed":
+            self.store("interruption", report=report)
         if report.get("state") == "terminated" and report.get("outcome") == "confirmed":
             target = report["durable_positions"]
-            if (report.get("orchestration_id") != self.identity or
-                    any(type(target[k]) is not int or target[k] < 0 for k in ("events", "telemetry"))):
+            if any(type(target[k]) is not int or target[k] < 0 for k in ("events", "telemetry")):
                 raise RemoteError()
             self.sync(target)
             self.store("receipt", report=report)

@@ -65,8 +65,10 @@ def provision(directory: Path, orchestration_id: str, workspace: Path, image: st
         topic = topic[:-len(old)] + orchestration_id
     if orchestration_id not in topic or urlsplit(topic).scheme != "https":
         raise ValueError("Use a private HTTPS topic containing {orchestration_id}.")
+    if type(template.get("setup_version", 1)) is not int or template.get("setup_version", 1) != 1:
+        raise ValueError("Unsupported Xorchestrate setup version.")
     runtime = {**template["runtime"], "store": {"adapter": "postgres"}}
-    setup = {**template, "orchestration_id": orchestration_id, "runtime": runtime,
+    setup = {**template, "setup_version": 1, "orchestration_id": orchestration_id, "runtime": runtime,
              "http": {"host": "0.0.0.0", "port": 8080}, "mercure": {"hub": hub, "topic": topic}}
     binding = {"id": orchestration_id, "label": secrets.token_hex(16), "image": image,
                "workspace": str(workspace), "env": _agent_env(runtime["sessions"])}

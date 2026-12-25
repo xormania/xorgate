@@ -1,4 +1,5 @@
 {
+  "setup_version": 1,
   "actor": "xorgate",
   "lead": "primary",
   "agents": [

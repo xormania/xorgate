@@ -101,23 +101,16 @@ class Worker:
                 raise ValueError("Invalid worker query")
             route += "?" + urlencode(arguments)
 
-        try:
-            with _response(self.url, self._token, method, "/v1/" + route, body) as response:
-                if response.status == 202 and operation != "terminate":
-                    raise RemoteError()
-                raw = response.read(4 * _LIMIT + 1)
-                if len(raw) > 4 * _LIMIT or response.length not in (0, None):
-                    raise RemoteError()
-                result = {} if response.status == 202 and not raw else _object(raw)
-        except RemoteError as error:
-            if operation != "status" or error.status != 404:
-                raise
-            # PR #137 has no status endpoint. The probe can establish reachability only.
-            self.call("events", {"after": 0, "limit": 1})
-            return {"orchestration_id": self.orchestration_id, "state": "reachable", "ready": None,
-                    "accepting_work": None, "operations": [], "legacy": True}
+        with _response(self.url, self._token, method, "/v1/" + route, body) as response:
+            if (response.status == 202) != (operation == "terminate"):
+                raise RemoteError()
+            raw = response.read(4 * _LIMIT + 1)
+            if len(raw) > 4 * _LIMIT or response.length not in (0, None):
+                raise RemoteError()
+            result = _object(raw)
 
-        if ("orchestration_id" in result or operation == "status") and result.get("orchestration_id") != self.orchestration_id:
+        bound = operation in ("status", "organization", "termination", "terminate")
+        if (bound or "orchestration_id" in result) and result.get("orchestration_id") != self.orchestration_id:
             raise RemoteError()
         if operation in ("events", "telemetry") and not isinstance(result.get("events"), list):
             raise RemoteError()
@@ -126,7 +119,6 @@ class Worker:
                     or type(result.get("ready")) is not bool or type(result.get("accepting_work")) is not bool
                     or not isinstance(result.get("operations"), list) or not all(map(_text, result["operations"]))):
                 raise RemoteError()
-            result.pop("legacy", None)
         return result
 
 
@@ -181,7 +173,7 @@ def normalize(orchestration_id: str, stream: str, row: dict, *, live: bool = Fal
         else:
             item["observation_id"] = item.pop("event_id", None)
             context = item.pop("context", {})
-            if not isinstance(context, dict) or set(context) - {"work_id", "session_id", "operation_id", "actor", "action"}:
+            if not isinstance(context, dict) or set(context) - {"work_id", "session_id", "operation_id", "actor", "action", "request_id"}:
                 raise RemoteError()
             item.update(context)
         if not _text(item.get("observation_id")) or not _text(item.get("event_type")):

@@ -31,6 +31,7 @@ final class Version20261224000000 extends AbstractMigration
                 observed_at TIMESTAMPTZ,
                 organization JSONB,
                 termination JSONB,
+                interruption JSONB,
                 events_after BIGINT NOT NULL DEFAULT 0,
                 telemetry_after BIGINT NOT NULL DEFAULT 0,
                 removed_at TIMESTAMPTZ,

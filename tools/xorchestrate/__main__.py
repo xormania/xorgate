@@ -78,8 +78,8 @@ def dispatch(args, root):
             return session.snapshot
         if op == "remove":
             return session.remove(args.force)
-        if op == "termination" and session.snapshot["termination"]:
-            return session.snapshot["termination"]
+        if op == "termination" and (session.snapshot["termination"] or session.snapshot["interruption"]):
+            return session.termination()
         status = session.connect(launch=op == "launch", replace=op == "replace")
         if op in ("launch", "replace", "status"):
             return status
