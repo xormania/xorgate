@@ -216,7 +216,9 @@ final class ReportIntakeTest extends KernelTestCase
         // a fresh competing claim or waiting its former one-hour default.
         self::assertCount(1, iterator_to_array(self::getContainer()->get('messenger.transport.async')->get()));
         $this->connection->executeStatement("UPDATE report_import SET started_at = CURRENT_TIMESTAMP - INTERVAL '301 seconds' WHERE id = ?", [$queued['operation_id']]);
-        $this->connection->executeStatement("UPDATE messenger_messages SET delivered_at = CURRENT_TIMESTAMP - INTERVAL '301 seconds' WHERE queue_name = 'async'");
+        // Age the receiver's actual second-precision timestamp. PostgreSQL can round
+        // a fresh fractional clock value up to Messenger's strict five-minute cutoff.
+        $this->connection->executeStatement("UPDATE messenger_messages SET delivered_at = delivered_at - INTERVAL '301 seconds' WHERE queue_name = 'async'");
         // Recovery belongs to a fresh worker process. Reusing the abandoned
         // PostgreSQL receiver also reuses its LISTEN/NOTIFY and idle polling state.
         $worker = $this->cliProcess(['messenger:consume', 'async', '--limit=1', '--time-limit=5', '--sleep=0.01', '--no-interaction']);

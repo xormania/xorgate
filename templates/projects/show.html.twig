@@ -26,6 +26,42 @@
             </twig:Card:Content>
         </twig:Card>
 
+        <twig:Card>
+            <twig:Card:Header><twig:Card:Title as="h2">Xorchestrate session</twig:Card:Title></twig:Card:Header>
+            <twig:Card:Content>
+                <div data-xorgate-xo-state="{{ xorchestrate.state }}">
+                    <p class="text-sm text-body">
+                        {% if xorchestrate.state == 'unconfigured' %}
+                            No session has been prepared for this project.
+                        {% elseif xorchestrate.state == 'interrupted' %}
+                            Shutdown was interrupted. Confirmation is unavailable.
+                        {% elseif xorchestrate.state == 'stale' %}
+                            The setup is stale. Project metadata has changed since preparation.
+                        {% elseif xorchestrate.state == 'removed' %}
+                            Container removed{% if xorchestrate.binding.forced %} by force{% endif %}.
+                            Termination {{ xorchestrate.binding.confirmed ? 'confirmed' : 'unconfirmed' }}.
+                        {% elseif xorchestrate.state == 'terminated' %}
+                            Termination confirmed. History saved through the reported positions.
+                        {% else %}
+                            Session prepared.
+                        {% endif %}
+                    </p>
+                    {% if xorchestrate.binding is not null %}
+                        {% set binding = xorchestrate.binding %}
+                        <dl class="mt-3 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                            <div><dt class="text-sm font-medium text-heading">Orchestration</dt><dd class="mt-1 break-all text-sm text-body">{{ binding.orchestration_id }}</dd></div>
+                            <div><dt class="text-sm font-medium text-heading">Last worker observation</dt><dd class="mt-1 text-sm text-body">{{ binding.runtime }}{% if binding.observed_at %} · {{ binding.observed_at }}{% endif %}</dd></div>
+                            <div><dt class="text-sm font-medium text-heading">Work admission at last observation</dt><dd class="mt-1 text-sm text-body">{{ binding.accepting_work is null ? 'Unknown' : (binding.accepting_work ? 'Open' : 'Closed') }}</dd></div>
+                            <div><dt class="text-sm font-medium text-heading">Recovery positions</dt><dd class="mt-1 text-sm text-body">Events {{ binding.events_after }} · Telemetry {{ binding.telemetry_after }}</dd></div>
+                            <div><dt class="text-sm font-medium text-heading">Metadata version at preparation</dt><dd class="mt-1 text-sm text-body">{{ binding.project_version }}</dd></div>
+                            <div><dt class="text-sm font-medium text-heading">Revision</dt><dd class="mt-1 break-all text-sm text-body">{{ binding.revision }}</dd></div>
+                            <div><dt class="text-sm font-medium text-heading">Prepared</dt><dd class="mt-1 text-sm text-body"><time datetime="{{ binding.prepared_at }}">{{ binding.prepared_at }}</time></dd></div>
+                        </dl>
+                    {% endif %}
+                </div>
+            </twig:Card:Content>
+        </twig:Card>
+
         <section id="execution-records" aria-labelledby="executions-heading" class="space-y-4" data-xorgate-executions="{{ executions.items is empty ? 'empty' : 'populated' }}">
             <div>
                 <h2 id="executions-heading" class="text-xl font-semibold text-heading">Execution context</h2>

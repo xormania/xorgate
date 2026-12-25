@@ -2,6 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Exercise the host adapters independently of deployment credentials and agent images.
+python3 -m unittest discover -s tests/xorchestrate
+
 # Validate the installed application in its actual PHP runtime.
 docker compose exec -T php composer validate --strict
 docker compose exec -T php composer check-platform-reqs
