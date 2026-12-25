@@ -141,7 +141,10 @@ class Session:
             if reply.get("request_id") != key:
                 raise RemoteError()
         except RemoteError as error:
-            if operation == "terminate" and not previous and error.status in (400, 401, 403, 404, 422):
+            # The worker replays a committed drain before checking its deadline.
+            # An expired retry with 400 therefore never committed. A lost reply remains ambiguous.
+            if operation == "terminate" and (error.status == 400 or (
+                    not previous and error.status in (401, 403, 404, 422))):
                 closing.unlink(missing_ok=True)
             raise
         save(path, {**entry, "response": reply})

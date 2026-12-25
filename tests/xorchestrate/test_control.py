@@ -94,6 +94,22 @@ class ControlTest(unittest.TestCase):
             self.assertEqual(receipt["durable_positions"], self.snapshot["positions"])
             remove.assert_called_once_with(self.directory, force=False)
 
+    def test_expired_uncommitted_drain_releases_admission_only_after_definitive_rejection(self):
+        new_key = str(uuid4())
+        old = {"deadline": "2026-12-26T12:00:00Z"}
+        fresh = {"deadline": "2026-12-26T12:10:00Z"}
+        status = {"operations": ["terminate"]}
+        self.worker.call.side_effect = [RemoteError(), RemoteError(400), {"state": "draining", "request_id": new_key}]
+        with self.assertRaises(RemoteError):
+            self.reopen().submit("terminate", old, self.key, status)
+        with self.assertRaisesRegex(RuntimeError, "already requested"):
+            self.reopen().submit("terminate", fresh, new_key, status)
+        with self.assertRaises(RemoteError) as rejection:
+            self.reopen().submit("terminate", old, self.key, status)
+        self.assertEqual(400, rejection.exception.status)
+        result = self.reopen().submit("terminate", fresh, new_key, status)
+        self.assertEqual(new_key, result["request_id"])
+
     def test_wrong_session_receipt_cannot_authorize_cleanup(self):
         self.worker.call.return_value = {"state": "terminated", "outcome": "confirmed",
                                          "orchestration_id": "other", "durable_positions": {"events": 0, "telemetry": 0}}
