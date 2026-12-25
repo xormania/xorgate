@@ -119,10 +119,15 @@ class Session:
                 return previous["response"]
         else:
             previous = None
-        if self.snapshot["termination"]:
+        closed = status.get("state") in ("draining", "terminated", "interrupted")
+        if self.snapshot["termination"] and not closed:
             raise RuntimeError("Session has terminated")
         closing = self.directory / "termination.json"
-        if operation in ("work", "assign", "start", "route", "send") and (
+        if closed:
+            # Only the worker can guarantee a retry will replay a receipt or reject the request.
+            if previous is None or self.snapshot["stale"] or status.get("accepting_work") is not False:
+                raise RuntimeError("Project changed or worker closed admission")
+        elif operation in ("work", "assign", "start", "route", "send") and (
                 self.snapshot["stale"] or closing.exists() or status.get("accepting_work") is False
                 or status.get("ready") is False):
             raise RuntimeError("Project changed or worker closed admission")

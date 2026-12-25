@@ -49,7 +49,9 @@ Use the returned work and conversation IDs below. Command names map to the [work
 | `watch`, `sync` | Subscribe to private updates with HTTP catch-up, or pull both feeds once. |
 | `history telemetry --after 0 --limit 25` | Read private stored observations. Use `events` for the other stream. |
 
-The local journal rejects changed inputs for a reused UUID. A repeated command can return its original receipt. Retrieve current state separately. The two durable HTTP checkpoints advance only after committing their pages. A live update is reconciled by orchestration, stream and sequence. Replay does not advance past missing HTTP history. A sync pass is bounded to 100 pages per stream. Run it again for a longer backlog. HTTP history can omit inbox message bodies. Use `inbox` for remaining unacknowledged messages.
+After a lost reply, repeat the command with the same UUID, JSON and origin before removing the worker. The local journal rejects changed inputs. On a current binding, a worker reporting `draining`, `terminated` or `interrupted` with admission closed can still return a committed receipt for a pending request. New work stays blocked. The receipt describes the original result. Use `organization` or `inspect` for current state.
+
+The two durable HTTP checkpoints advance only after committing their pages. A live update is reconciled by orchestration, stream and sequence. Replay does not advance past missing HTTP history. A sync pass is bounded to 100 pages per stream. Run it again for a longer backlog. HTTP history can omit inbox message bodies. Use `inbox` for remaining unacknowledged messages.
 
 ## Recovery and shutdown
 

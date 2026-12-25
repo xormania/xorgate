@@ -52,6 +52,35 @@ class ControlTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.reopen().submit(*args, origin={"human": "other"})
 
+    def test_only_pending_requests_can_recover_lost_receipts_during_shutdown(self):
+        work = ("work", {"goal": "Review"}, self.key)
+        receipt = {"request_id": self.key, "work": {"id": "work1"}}
+        drain_key = str(uuid4())
+        running = {"state": "running", "accepting_work": True, "operations": ["terminate"]}
+        draining = {"state": "draining", "accepting_work": False, "ready": False}
+        self.worker.call.side_effect = [RemoteError(), {"request_id": drain_key}, RemoteError(503), receipt]
+        with self.assertRaises(RemoteError):
+            self.reopen().submit(*work, running)
+        self.reopen().submit("terminate", {"deadline": "2026-12-26T18:30:00Z"}, drain_key, running)
+
+        # Neither local intent nor a storage outage guarantees receipt-only replay.
+        for status in (running, {**running, "ready": False, "accepting_work": False}):
+            with self.assertRaisesRegex(RuntimeError, "admission"):
+                self.reopen().submit(*work, status)
+        with self.assertRaisesRegex(RuntimeError, "admission"):
+            self.reopen().submit("work", work[1], str(uuid4()), draining)
+        with self.assertRaises(RemoteError) as pending:
+            self.reopen().submit(*work, draining)
+        self.assertEqual(503, pending.exception.status)
+
+        self.snapshot["termination"] = {"state": "terminated", "outcome": "confirmed", "request_id": drain_key}
+        terminated = {**draining, "state": "terminated"}
+        self.assertEqual(receipt, self.reopen().submit(*work, terminated))
+        self.assertEqual(receipt, self.reopen().submit(*work, terminated))
+        initial, _, retry, recovered = self.worker.call.call_args_list
+        self.assertEqual(initial, retry)
+        self.assertEqual(initial, recovered)
+
     def test_routed_message_rejects_unrelated_receipt_and_retries_under_original_key(self):
         self.worker.call.side_effect = [{"request_id": "unrelated"}, {"request_id": self.key}]
         args = ("route", {"body": "Review", "destination": {"actor": "primary"}}, self.key, {})
